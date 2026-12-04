@@ -3,6 +3,16 @@ const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 // Webhook kini wajib signature Lynk.id atau akses admin: jalankan dengan ADMIN_API_SECRET=... node scripts/test-lynk-integration.mjs
 const AUTH_HEADERS = process.env.ADMIN_API_SECRET ? { Authorization: `Bearer ${process.env.ADMIN_API_SECRET}` } : {};
 
+// verify-buyer kini butuh sesi login OTP; skrip ini mengecek whitelist lewat API admin.
+async function checkBuyer(email) {
+  const res = await fetch(`${BASE_URL}/api/admin/buyers`, { headers: AUTH_HEADERS });
+  const data = await res.json();
+  const user = (data.buyers || []).find((b) => b.email === email);
+  return user
+    ? { success: true, user }
+    : { success: false, error: 'not_purchased', message: `Email ${email} belum tercatat.` };
+}
+
 async function runTests() {
   console.log('=== MEMULAI TEST INTEGRASI LYNK.ID & UPGRADE PAKET ===\n');
 
@@ -36,12 +46,7 @@ async function runTests() {
   console.log('Tercatat Sebagai:', starterData.buyer?.name, `[${starterData.buyer?.tierLabel}] - Tier:`, starterData.buyer?.tier);
 
   // Verifikasi login starter
-  const verifyStarterRes = await fetch(`${BASE_URL}/api/auth/verify-buyer`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
-    body: JSON.stringify({ email: 'siti.nurhaliza@gmail.com' })
-  });
-  const verifyStarter = await verifyStarterRes.json();
+  const verifyStarter = await checkBuyer('siti.nurhaliza@gmail.com');
   console.log('Verifikasi Login Starter:', verifyStarter.success && verifyStarter.user?.tier === 'starter' ? '✅ VALID (Starter)' : '❌ GAGAL', '\n');
 
   // 3. Simulasi Beli Paket Full Bundling / Ultimate (Rp 89.000)
@@ -67,12 +72,7 @@ async function runTests() {
   console.log('Tercatat Sebagai:', ultData.buyer?.name, `[${ultData.buyer?.tierLabel}] - Tier:`, ultData.buyer?.tier);
 
   // Verifikasi login ultimate
-  const verifyUltRes = await fetch(`${BASE_URL}/api/auth/verify-buyer`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
-    body: JSON.stringify({ email: 'fatimah.azzahra@gmail.com' })
-  });
-  const verifyUlt = await verifyUltRes.json();
+  const verifyUlt = await checkBuyer('fatimah.azzahra@gmail.com');
   console.log('Verifikasi Login Ultimate:', verifyUlt.success && verifyUlt.user?.tier === 'ultimate' ? '✅ VALID (Ultimate)' : '❌ GAGAL', '\n');
 
   // 4. Simulasi Beli Paket VIP (Rp 149.000)
@@ -98,12 +98,7 @@ async function runTests() {
   console.log('Tercatat Sebagai:', vipData.buyer?.name, `[${vipData.buyer?.tierLabel}] - Tier:`, vipData.buyer?.tier);
 
   // Verifikasi login VIP
-  const verifyVipRes = await fetch(`${BASE_URL}/api/auth/verify-buyer`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
-    body: JSON.stringify({ email: 'aisyah.humaira@gmail.com' })
-  });
-  const verifyVip = await verifyVipRes.json();
+  const verifyVip = await checkBuyer('aisyah.humaira@gmail.com');
   console.log('Verifikasi Login VIP:', verifyVip.success && verifyVip.user?.tier === 'vip' ? '✅ VALID (VIP)' : '❌ GAGAL', '\n');
 
   // 5. TEST SKENARIO UPGRADE PAKET:
@@ -133,23 +128,13 @@ async function runTests() {
   console.log('Status Akun Sekarang:', upgradeData.buyer?.name, `[${upgradeData.buyer?.tierLabel}] - Tier:`, upgradeData.buyer?.tier);
 
   // Verifikasi login setelah upgrade
-  const verifyAfterUpgradeRes = await fetch(`${BASE_URL}/api/auth/verify-buyer`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
-    body: JSON.stringify({ email: 'siti.nurhaliza@gmail.com' })
-  });
-  const verifyAfterUpgrade = await verifyAfterUpgradeRes.json();
+  const verifyAfterUpgrade = await checkBuyer('siti.nurhaliza@gmail.com');
   console.log('Verifikasi Login Setelah Upgrade:', verifyAfterUpgrade.success && verifyAfterUpgrade.user?.tier === 'vip' ? '🎉 BERHASIL NAIK KE VIP!' : '❌ GAGAL UPGRADE');
   console.log('Detail User Terverifikasi:', JSON.stringify(verifyAfterUpgrade.user, null, 2), '\n');
 
   // 6. Test Email Tidak Terdaftar (Menolak akses)
   console.log('[TEST 6] Test Email Belum Membeli (Keamanan Whitelist)...');
-  const unknownVerifyRes = await fetch(`${BASE_URL}/api/auth/verify-buyer`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
-    body: JSON.stringify({ email: 'pembeli.palsu@gmail.com' })
-  });
-  const unknownVerify = await unknownVerifyRes.json();
+  const unknownVerify = await checkBuyer('pembeli.palsu@gmail.com');
   console.log('Proteksi Email Tidak Terdaftar:', unknownVerify.success === false && unknownVerify.error === 'not_purchased' ? '🛡️ TERPROTEKSI (Ditolak Masuk)' : '❌ BOCOR');
   console.log('Pesan Error:', unknownVerify.message, '\n');
 

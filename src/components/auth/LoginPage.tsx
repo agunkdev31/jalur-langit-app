@@ -24,8 +24,10 @@ interface BeforeInstallPromptEvent extends Event {
 
 export const LoginPage: React.FC = () => {
   const { 
-    loginWithEmail, 
+    requestLoginCode,
+    verifyLoginCode,
     authError, 
+    authMessage,
     deniedEmailAttempt, 
     clearAuthError
   } = useAuthStore();
@@ -33,6 +35,16 @@ export const LoginPage: React.FC = () => {
 
   const [inputEmail, setInputEmail] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
+  // Langkah login: 'email' (masukkan email) -> 'code' (masukkan kode OTP dari email)
+  const [step, setStep] = useState<'email' | 'code'>('email');
+  const [otpCode, setOtpCode] = useState('');
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((v) => v - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
 
   // State PWA Install Helper
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -99,9 +111,33 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     if (!inputEmail.trim() || isVerifying) return;
     setIsVerifying(true);
-    await loginWithEmail(inputEmail.trim());
+    const sent = await requestLoginCode(inputEmail.trim());
+    setIsVerifying(false);
+    if (sent) {
+      setOtpCode('');
+      setStep('code');
+      setResendIn(60);
+    }
+  };
+
+  const handleVerifyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpCode.trim() || isVerifying) return;
+    setIsVerifying(true);
+    await verifyLoginCode(inputEmail.trim(), otpCode);
     setIsVerifying(false);
   };
+
+  const handleResendCode = async () => {
+    if (resendIn > 0 || isVerifying) return;
+    setIsVerifying(true);
+    const sent = await requestLoginCode(inputEmail.trim());
+    setIsVerifying(false);
+    if (sent) setResendIn(60);
+  };
+
+  const inlineError =
+    authError && authError !== 'not_purchased' && authMessage ? authMessage : null;
 
   return (
     <div className="min-h-[100dvh] flex flex-col justify-between bg-[#fbf9f5] dark:bg-[#0a1410] text-[#1c2e26] dark:text-[#f0f7f3] transition-colors px-4 py-2.5 sm:py-5 relative overflow-x-hidden select-none">
@@ -186,11 +222,18 @@ export const LoginPage: React.FC = () => {
               <span>Masuk dengan Email Pembelian</span>
             </h2>
             <p className="text-[10px] sm:text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
-              Ketikkan email yang sama persis saat Anda membeli di <b>Lynk.id</b>.
+              Ketikkan email yang sama persis saat Anda membeli di <b>Lynk.id</b>. Kami akan mengirim kode masuk ke email tersebut.
             </p>
           </div>
 
-          {/* Form Input Email Pembeli */}
+          {inlineError && (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-[11px] leading-snug">
+              {inlineError}
+            </div>
+          )}
+
+          {/* Form Input Email Pembeli -> Kode OTP */}
+          {step === 'email' ? (
           <form onSubmit={handleSubmit} className="space-y-2.5">
             <div className="space-y-1">
               <input
@@ -218,12 +261,72 @@ export const LoginPage: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <span>Verifikasi Akses Pembeli</span>
+                  <span>Kirim Kode Masuk ke Email</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </>
               )}
             </button>
           </form>
+          ) : (
+          <form onSubmit={handleVerifyCode} className="space-y-2.5">
+            <p className="text-[11px] text-stone-600 dark:text-stone-300 leading-relaxed">
+              Kode masuk telah dikirim ke <b>{inputEmail.trim()}</b>. Cek kotak masuk (atau folder Spam/Promosi), lalu ketik kodenya di bawah.
+            </p>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              required
+              maxLength={10}
+              value={otpCode}
+              onChange={(e) => {
+                setOtpCode(e.target.value.replace(/\D/g, ''));
+                if (authError) clearAuthError();
+              }}
+              placeholder="Kode dari email"
+              className="w-full px-3.5 py-2.5 rounded-xl sm:rounded-2xl bg-stone-50 dark:bg-emerald-950/80 border border-stone-200 dark:border-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-center tracking-[0.4em] font-bold text-base text-stone-900 dark:text-stone-100 placeholder:tracking-normal placeholder:font-normal placeholder:text-xs placeholder:text-stone-400 transition-all"
+            />
+            <button
+              type="submit"
+              disabled={otpCode.length < 6 || isVerifying}
+              className="w-full py-2.5 sm:py-3 px-4 rounded-xl sm:rounded-2xl bg-emerald-800 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm shadow-sm transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {isVerifying ? (
+                <>
+                  <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <span>Memverifikasi Kode...</span>
+                </>
+              ) : (
+                <>
+                  <span>Masuk</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </>
+              )}
+            </button>
+            <div className="flex items-center justify-between text-[11px]">
+              <button
+                type="button"
+                onClick={() => {
+                  setStep('email');
+                  setOtpCode('');
+                  clearAuthError();
+                }}
+                className="text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 font-semibold cursor-pointer"
+              >
+                Ganti email
+              </button>
+              <button
+                type="button"
+                onClick={handleResendCode}
+                disabled={resendIn > 0 || isVerifying}
+                className="text-emerald-700 dark:text-emerald-400 font-bold disabled:text-stone-400 disabled:cursor-not-allowed cursor-pointer"
+              >
+                {resendIn > 0 ? `Kirim ulang (${resendIn}s)` : 'Kirim ulang kode'}
+              </button>
+            </div>
+          </form>
+          )}
 
         </div>
 

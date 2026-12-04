@@ -112,7 +112,6 @@ export default function PanelAdminPage() {
     removeBuyerFromWhitelist, 
     resetWhitelistToOwnerOnly,
     updateBuyerTier, 
-    loginAsAdmin,
     syncWithServerBuyers
   } = useAuthStore();
 
@@ -1386,17 +1385,6 @@ export default function PanelAdminPage() {
                   <span>Webhook Aktif</span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    loginAsAdmin();
-                    router.push('/dashboard');
-                  }}
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                  <span className="hidden sm:inline">Masuk VIP Owner</span>
-                </button>
 
                 <button
                   type="button"

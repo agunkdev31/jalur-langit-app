@@ -259,12 +259,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     type="email"
                     required
                     value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    placeholder="nama@gmail.com"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-emerald-900/30 border border-stone-200 dark:border-emerald-800 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    readOnly
+                    aria-readonly="true"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-stone-100 dark:bg-emerald-950/60 border border-stone-200 dark:border-emerald-800 text-xs font-medium text-stone-500 dark:text-stone-400 cursor-not-allowed focus:outline-none"
                   />
                   <span className="text-[10px] text-stone-400 mt-1 block">
-                    Email terhubung langsung dengan lisensi pembelian Lynk.id Anda.
+                    Email terhubung dengan lisensi Lynk.id Anda. Untuk mengganti email, hubungi admin Jalur Langit.
                   </span>
                 </div>
 

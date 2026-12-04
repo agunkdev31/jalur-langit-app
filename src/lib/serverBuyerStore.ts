@@ -60,30 +60,8 @@ if (!globalThis.__globalBuyersList) {
  * Get all buyers from the server store.
  */
 export async function getAllBuyers(): Promise<AuthUser[]> {
-  // If Supabase credentials are configured in environment variables, we can fetch from Supabase:
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (supabaseUrl && supabaseKey) {
-    try {
-      const res = await fetch(`${supabaseUrl}/rest/v1/buyers?select=*`, {
-        headers: {
-          apikey: supabaseKey,
-          Authorization: `Bearer ${supabaseKey}`
-        },
-        cache: 'no-store'
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          return data;
-        }
-      }
-    } catch (err) {
-      console.warn('Gagal menghubungi Supabase, menggunakan server memory fallback:', err);
-    }
-  }
-
+  // Sumber data pembeli: Cloud Storage (Upstash Redis / Vercel KV), fallback disk /tmp.
+  // Supabase hanya dipakai untuk Auth (OTP), bukan untuk menyimpan whitelist pembeli.
   // Fallback Cloud Storage (Upstash Redis / Vercel KV atau disk /tmp)
   const cloudRes = await readCloudJson<AuthUser[]>(BUYERS_CLOUD_KEY, BUYERS_TEMP_FILE_NAME);
   if (cloudRes.data && Array.isArray(cloudRes.data) && cloudRes.data.length > 0) {
@@ -120,27 +98,6 @@ export async function addOrUpdateBuyer(buyer: AuthUser): Promise<AuthUser> {
     lastActiveAt: new Date().toISOString()
   };
 
-  // If Supabase is configured:
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (supabaseUrl && supabaseKey) {
-    try {
-      await fetch(`${supabaseUrl}/rest/v1/buyers`, {
-        method: 'POST',
-        headers: {
-          apikey: supabaseKey,
-          Authorization: `Bearer ${supabaseKey}`,
-          'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates'
-        },
-        body: JSON.stringify(updatedBuyer)
-      });
-    } catch (err) {
-      console.error('Gagal upsert buyer ke Supabase:', err);
-    }
-  }
-
   // Also update in-memory global cache, Cloud KV (jika tersedia), dan disk cache
   const filtered = currentList.filter((b) => b.email.toLowerCase() !== normalizedEmail);
   const finalList = [updatedBuyer, ...filtered];
@@ -155,23 +112,6 @@ export async function addOrUpdateBuyer(buyer: AuthUser): Promise<AuthUser> {
  */
 export async function removeBuyer(email: string): Promise<boolean> {
   const normalizedEmail = email.trim().toLowerCase();
-
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (supabaseUrl && supabaseKey) {
-    try {
-      await fetch(`${supabaseUrl}/rest/v1/buyers?email=eq.${normalizedEmail}`, {
-        method: 'DELETE',
-        headers: {
-          apikey: supabaseKey,
-          Authorization: `Bearer ${supabaseKey}`
-        }
-      });
-    } catch (err) {
-      console.error('Gagal menghapus buyer dari Supabase:', err);
-    }
-  }
 
   const currentList = await getAllBuyers();
   const filtered = currentList.filter((b) => b.email.toLowerCase() !== normalizedEmail);
