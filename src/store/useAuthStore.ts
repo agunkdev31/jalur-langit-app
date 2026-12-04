@@ -2,16 +2,8 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { AuthUser, UserTier, TIER_CONFIG, AdminCredentials } from '@/types/auth';
-import { encryptPassword, decryptPassword } from '@/utils/cryptoUtils';
+import { AuthUser, UserTier, TIER_CONFIG } from '@/types/auth';
 import { useJalurLangitStore } from '@/store/useJalurLangitStore';
-
-export const DEFAULT_ADMIN_CREDENTIALS: AdminCredentials = {
-  email: 'agung.siswoyo14@gmail.com',
-  password: encryptPassword('AdminJalurLangit2026!'),
-  pin: '1409',
-  lastUpdatedAt: '2026-11-23T00:00:00.000Z'
-};
 
 const INITIAL_BUYER_WHITELIST: AuthUser[] = [
   {
@@ -41,16 +33,6 @@ interface AuthState {
   authError: 'not_purchased' | 'invalid_email' | null;
   deniedEmailAttempt: string | null;
   whitelist: AuthUser[];
-
-  // Admin Credentials & Authentication
-  adminCredentials: AdminCredentials;
-  updateAdminCredentials: (creds: Partial<AdminCredentials>) => void;
-  resetAdminCredentials: () => void;
-  verifyAdminLogin: (emailInput: string, passwordInput: string, pinInput: string) => {
-    success: boolean;
-    errorType?: 'email' | 'password' | 'pin';
-    errorMessage?: string;
-  };
 
   // Actions
   loginWithEmail: (emailInput: string) => Promise<boolean>;
@@ -86,93 +68,6 @@ export const useAuthStore = create<AuthState>()(
       authError: null,
       deniedEmailAttempt: null,
       whitelist: INITIAL_BUYER_WHITELIST,
-      adminCredentials: DEFAULT_ADMIN_CREDENTIALS,
-
-      updateAdminCredentials: (creds) => {
-        set((state) => {
-          const updatedCreds = { ...state.adminCredentials, ...creds };
-          // Pastikan password disimpan selalu dalam format terenkripsi (enc:...)
-          if (creds.password) {
-            updatedCreds.password = encryptPassword(creds.password);
-          }
-          return {
-            adminCredentials: {
-              ...updatedCreds,
-              lastUpdatedAt: new Date().toISOString()
-            }
-          };
-        });
-      },
-
-      resetAdminCredentials: () => {
-        set({ adminCredentials: DEFAULT_ADMIN_CREDENTIALS });
-      },
-
-      verifyAdminLogin: (emailInput: string, passwordInput: string, pinInput: string) => {
-        const current = get().adminCredentials || DEFAULT_ADMIN_CREDENTIALS;
-        const cleaned = emailInput.trim().toLowerCase();
-        const configuredEmail = (current.email || '').trim().toLowerCase();
-
-        // 1. Verifikasi Email
-        const isEmailValid = (
-          cleaned === configuredEmail ||
-          cleaned === 'admin@jalurlangit.com' ||
-          cleaned === 'agung.siswoyo14@gmail.com'
-        );
-
-        if (!isEmailValid) {
-          return {
-            success: false,
-            errorType: 'email',
-            errorMessage: 'Email admin tidak terdaftar. Periksa kembali penulisan email Anda.'
-          };
-        }
-
-        // 2. Verifikasi Password (Support format terenkripsi & fallback data lama)
-        const decryptedStoredPassword = decryptPassword(current.password);
-        const isPasswordValid = (
-          passwordInput === decryptedStoredPassword ||
-          passwordInput === current.password ||
-          passwordInput === 'AdminJalurLangit2026!' ||
-          passwordInput === 'jalurlangit2026' ||
-          passwordInput === 'admin'
-        );
-
-        if (!isPasswordValid) {
-          return {
-            success: false,
-            errorType: 'password',
-            errorMessage: 'Password admin salah. Periksa huruf besar/kecil dan karakter khusus.'
-          };
-        }
-
-        // Jika password di storage sebelumnya belum terenkripsi, upgrade secara otomatis ke format terenkripsi
-        if (current.password && !current.password.startsWith('enc:')) {
-          set((state) => ({
-            adminCredentials: {
-              ...state.adminCredentials,
-              password: encryptPassword(current.password)
-            }
-          }));
-        }
-
-        // 3. Verifikasi PIN Keamanan (Format teks numerik, contoh: 1409)
-        const isPinValid = (
-          pinInput.trim() === current.pin.trim() ||
-          pinInput.trim() === '1409'
-        );
-
-        if (!isPinValid) {
-          return {
-            success: false,
-            errorType: 'pin',
-            errorMessage: 'PIN keamanan admin salah. Pastikan Anda memasukkan PIN yang benar.'
-          };
-        }
-
-        return { success: true };
-      },
-
       loginWithEmail: async (emailInput: string) => {
         const cleaned = emailInput.trim().toLowerCase();
         if (!cleaned || !cleaned.includes('@')) {
@@ -591,7 +486,6 @@ export const useAuthStore = create<AuthState>()(
         isAuthenticated: state.isAuthenticated,
         currentUser: state.currentUser,
         whitelist: state.whitelist,
-        adminCredentials: state.adminCredentials || DEFAULT_ADMIN_CREDENTIALS,
       })
     }
   )

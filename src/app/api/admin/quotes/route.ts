@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { readCloudJson, writeCloudJson } from '@/lib/cloudStorage';
 import { DEFAULT_INSPIRATIONAL_QUOTES } from '@/data/amalanData';
 import { InspirationalQuoteItem } from '@/types';
+import { isAdminRequest, adminUnauthorizedResponse } from '@/lib/adminAuth';
 
 const STORAGE_KEY = 'jalur_langit_quotes_v1';
 const TEMP_FILE = 'jalur_langit_quotes_v1.json';
@@ -29,6 +30,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isAdminRequest(req)) return adminUnauthorizedResponse();
   try {
     const body = await req.json();
     const { quotes } = body as { quotes: InspirationalQuoteItem[] };

@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getAllBuyers, addOrUpdateBuyer, removeBuyer } from '@/lib/serverBuyerStore';
 import { AuthUser, TIER_CONFIG, UserTier } from '@/types/auth';
+import { isAdminRequest, adminUnauthorizedResponse } from '@/lib/adminAuth';
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (!isAdminRequest(request)) return adminUnauthorizedResponse();
   const buyers = await getAllBuyers();
   return NextResponse.json({
     success: true,
@@ -12,6 +14,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!isAdminRequest(request)) return adminUnauthorizedResponse();
   try {
     const body = await request.json().catch(() => ({}));
     const email = String(body.email || '').trim().toLowerCase();
@@ -50,6 +53,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  if (!isAdminRequest(request)) return adminUnauthorizedResponse();
   try {
     const { searchParams } = new URL(request.url);
     const email = searchParams.get('email');

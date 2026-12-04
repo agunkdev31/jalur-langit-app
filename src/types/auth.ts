@@ -11,13 +11,6 @@ export interface AuthUser {
   lastActiveAt?: string; // ISO timestamp waktu terakhir aktif di aplikasi
 }
 
-export interface AdminCredentials {
-  email: string;
-  password: string; // Tersimpan dalam format heksadesimal terenkripsi (enc:...)
-  pin: string; // Format teks/angka (contoh: '1409')
-  lastUpdatedAt?: string;
-}
-
 export const TIER_CONFIG: Record<UserTier, {
   name: string;
   price: string;

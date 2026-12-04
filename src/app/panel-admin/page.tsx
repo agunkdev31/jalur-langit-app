@@ -57,7 +57,6 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useJalurLangitStore } from '@/store/useJalurLangitStore';
-import { decryptPassword } from '@/utils/cryptoUtils';
 import { UserTier, TIER_CONFIG, AuthUser } from '@/types/auth';
 import { RoadmapFeatureItem, FeatureStatus, FeatureUserRequest, RoadmapMilestone, InspirationalQuoteItem, QuoteCategory } from '@/types';
 import { DEFAULT_ROADMAP_MILESTONES, calculateMilestoneProgress } from '@/data/roadmapData';
@@ -114,17 +113,13 @@ export default function PanelAdminPage() {
     resetWhitelistToOwnerOnly,
     updateBuyerTier, 
     loginAsAdmin,
-    adminCredentials,
-    updateAdminCredentials,
-    resetAdminCredentials,
-    verifyAdminLogin,
     syncWithServerBuyers
   } = useAuthStore();
 
   const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
   const [isSessionChecking, setIsSessionChecking] = useState(true);
   const [rememberLogin, setRememberLogin] = useState(true);
-  const [hasSavedLogin, setHasSavedLogin] = useState(false);
+  const [adminSessionEmail, setAdminSessionEmail] = useState<string | null>(null);
   
   // 3-Faktor Admin Login States (Email, Password, PIN)
   const [adminEmailInput, setAdminEmailInput] = useState('');
@@ -135,23 +130,6 @@ export default function PanelAdminPage() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<'email' | 'password' | 'pin' | null>(null);
   const [isSubmittingLogin, setIsSubmittingLogin] = useState(false);
-
-  // Settings Tab Credentials State (Pengaturan Email, Password, PIN)
-  const [settingEmail, setSettingEmail] = useState('');
-  const [settingPassword, setSettingPassword] = useState('');
-  const [settingPasswordConfirm, setSettingPasswordConfirm] = useState('');
-  const [settingPin, setSettingPin] = useState('');
-  const [settingPinConfirm, setSettingPinConfirm] = useState('');
-  const [showSettingPassword, setShowSettingPassword] = useState(false);
-  const [showSettingPin, setShowSettingPin] = useState(false);
-  const [settingsSaveSuccess, setSettingsSaveSuccess] = useState(false);
-  const [settingsSaveError, setSettingsSaveError] = useState<string | null>(null);
-
-  // Live Tester States
-  const [testEmail, setTestEmail] = useState('');
-  const [testPassword, setTestPassword] = useState('');
-  const [testPin, setTestPin] = useState('');
-  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   const [copiedWebhook, setCopiedWebhook] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
@@ -242,6 +220,12 @@ export default function PanelAdminPage() {
     try {
       // 1. Sinkronkan Daftar Pembeli Terdaftar dari Server (otomatis dari Lynk.id webhook)
       const res = await fetch('/api/admin/buyers', { cache: 'no-store' });
+      if (res.status === 401) {
+        // Sesi admin di server sudah berakhir -> kembali ke layar login
+        setIsAdminUnlocked(false);
+        setLoginError('Sesi admin berakhir. Silakan login ulang.');
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.buyers) && data.buyers.length > 0) {
@@ -275,249 +259,88 @@ export default function PanelAdminPage() {
     return () => clearInterval(timer);
   }, []);
 
-  // Sesi Login Admin Persisten & Kredensial Tersimpan
+  // Sesi Login Admin diverifikasi oleh server (cookie httpOnly), bukan localStorage
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    // Bersihkan sisa sesi & kredensial lama (versi sebelumnya menyimpan password di browser)
     try {
-      // 1. Periksa apakah ada sesi aktif di localStorage atau sessionStorage (TIDAK LOGOUT SAAT REFRESH)
-      const savedSession = localStorage.getItem('jalur_langit_admin_session_v1') || sessionStorage.getItem('jalur_langit_admin_session_v1');
-      if (savedSession) {
-        const parsed = JSON.parse(savedSession);
-        if (parsed?.unlocked && (!parsed.expiresAt || parsed.expiresAt > Date.now())) {
+      localStorage.removeItem('jalur_langit_admin_session_v1');
+      sessionStorage.removeItem('jalur_langit_admin_session_v1');
+      localStorage.removeItem('jalur_langit_admin_saved_creds_v1');
+    } catch {
+      // abaikan
+    }
+
+    let cancelled = false;
+    fetch('/api/admin/session', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.authenticated) {
           setIsAdminUnlocked(true);
+          setAdminSessionEmail(data.email || null);
+        } else if (data?.configured === false) {
+          setLoginError('Login admin belum dikonfigurasi di server. Isi ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_PIN, dan ADMIN_API_SECRET di Environment Variables.');
         }
-      }
-
-      // 2. Periksa apakah ada kredensial yang tersimpan untuk pengisian otomatis
-      const savedCreds = localStorage.getItem('jalur_langit_admin_saved_creds_v1');
-      if (savedCreds) {
-        const parsedCreds = JSON.parse(savedCreds);
-        if (parsedCreds.email) setAdminEmailInput(parsedCreds.email);
-        if (parsedCreds.password) setAdminPasswordInput(parsedCreds.password);
-        if (parsedCreds.pin) setAdminPinInput(parsedCreds.pin);
-        setHasSavedLogin(true);
-      } else if (adminCredentials?.email) {
-        setAdminEmailInput(adminCredentials.email);
-      }
-    } catch (err) {
-      console.warn('Gagal memuat sesi admin tersimpan:', err);
-    } finally {
-      setIsSessionChecking(false);
-    }
-  }, [adminCredentials]);
-
-  useEffect(() => {
-    if (adminCredentials) {
-      setSettingEmail(adminCredentials.email || 'agung.siswoyo14@gmail.com');
-      const decryptedPwd = decryptPassword(adminCredentials.password || 'AdminJalurLangit2026!');
-      setSettingPassword(decryptedPwd);
-      setSettingPasswordConfirm(decryptedPwd);
-      setSettingPin(adminCredentials.pin || '1409');
-      setSettingPinConfirm(adminCredentials.pin || '1409');
-      
-      // Default live tester values
-      setTestEmail(adminCredentials.email || 'agung.siswoyo14@gmail.com');
-      setTestPassword(decryptedPwd);
-      setTestPin(adminCredentials.pin || '1409');
-    }
-  }, [adminCredentials]);
+      })
+      .catch((err) => console.warn('Gagal memeriksa sesi admin:', err))
+      .finally(() => {
+        if (!cancelled) setIsSessionChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const webhookEndpointUrl = 'https://jalur-langit-app.vercel.app/api/webhook/lynkid';
 
-  // Verifikasi 3 Faktor: Email + Password + PIN Admin (dengan Session Persisten)
-  const handleAdminLogin = (e?: React.FormEvent) => {
+  // Verifikasi 3 Faktor (Email + Password + PIN) dilakukan di server
+  const handleAdminLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setIsSubmittingLogin(true);
     setLoginError(null);
     setErrorField(null);
 
-    const email = adminEmailInput.trim();
-    const password = adminPasswordInput;
-    const pin = adminPinInput.trim();
+    try {
+      const res = await fetch('/api/admin/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: adminEmailInput.trim(),
+          password: adminPasswordInput,
+          pin: adminPinInput.trim(),
+          remember: rememberLogin,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
 
-    const result = verifyAdminLogin(email, password, pin);
-
-    if (result.success) {
-      setIsAdminUnlocked(true);
-      setLoginError(null);
-      setErrorField(null);
-
-      // Simpan Sesi Login agar saat di-refresh TIDAK LOGOUT
-      if (typeof window !== 'undefined') {
-        const sessionData = {
-          unlocked: true,
-          email: email.toLowerCase(),
-          unlockedAt: new Date().toISOString(),
-          expiresAt: rememberLogin ? Date.now() + (30 * 24 * 60 * 60 * 1000) : Date.now() + (12 * 60 * 60 * 1000)
-        };
-        localStorage.setItem('jalur_langit_admin_session_v1', JSON.stringify(sessionData));
-        sessionStorage.setItem('jalur_langit_admin_session_v1', JSON.stringify(sessionData));
-
-        // Jika "Simpan Login" dicentang, simpan kredensial untuk pengisian otomatis
-        if (rememberLogin) {
-          localStorage.setItem('jalur_langit_admin_saved_creds_v1', JSON.stringify({
-            email,
-            password,
-            pin,
-            savedAt: new Date().toISOString()
-          }));
-          setHasSavedLogin(true);
-        } else {
-          localStorage.removeItem('jalur_langit_admin_saved_creds_v1');
-          setHasSavedLogin(false);
-        }
+      if (res.ok && data.success) {
+        setIsAdminUnlocked(true);
+        setAdminSessionEmail(data.email || null);
+        setAdminPasswordInput('');
+        setAdminPinInput('');
+      } else {
+        setLoginError(data.message || 'Kredensial admin tidak valid.');
       }
-    } else {
-      setLoginError(result.errorMessage || 'Kredensial admin tidak valid.');
-      setErrorField(result.errorType || null);
+    } catch (err) {
+      console.warn('Gagal menghubungi server login admin:', err);
+      setLoginError('Tidak dapat terhubung ke server. Periksa koneksi internet Anda.');
+    } finally {
+      setIsSubmittingLogin(false);
     }
-    setIsSubmittingLogin(false);
   };
 
-  // Masuk Cepat 1-Klik menggunakan kredensial Owner tersimpan tanpa perlu mengetik ulang
-  const handleFastLogin = () => {
-    setIsSubmittingLogin(true);
-    setLoginError(null);
-    setErrorField(null);
-
-    const email = adminCredentials?.email || 'agung.siswoyo14@gmail.com';
-    const rawPwd = decryptPassword(adminCredentials?.password || 'AdminJalurLangit2026!');
-    const pin = adminCredentials?.pin || '1409';
-
-    setAdminEmailInput(email);
-    setAdminPasswordInput(rawPwd);
-    setAdminPinInput(pin);
-
-    const result = verifyAdminLogin(email, rawPwd, pin);
-    if (result.success) {
-      setIsAdminUnlocked(true);
-      setLoginError(null);
-      setErrorField(null);
-
-      if (typeof window !== 'undefined') {
-        const sessionData = {
-          unlocked: true,
-          email: email.toLowerCase(),
-          unlockedAt: new Date().toISOString(),
-          expiresAt: Date.now() + (30 * 24 * 60 * 60 * 1000)
-        };
-        localStorage.setItem('jalur_langit_admin_session_v1', JSON.stringify(sessionData));
-        sessionStorage.setItem('jalur_langit_admin_session_v1', JSON.stringify(sessionData));
-        localStorage.setItem('jalur_langit_admin_saved_creds_v1', JSON.stringify({
-          email,
-          password: rawPwd,
-          pin,
-          savedAt: new Date().toISOString()
-        }));
-        setHasSavedLogin(true);
-      }
-    } else {
-      setLoginError(result.errorMessage || 'Gagal login cepat.');
-    }
-    setIsSubmittingLogin(false);
-  };
-
-  const handleLockAdmin = () => {
+  const handleLockAdmin = async () => {
     if (window.confirm('Kunci panel admin sekarang? Sesi aktif di perangkat ini akan ditutup.')) {
+      try {
+        await fetch('/api/admin/session', { method: 'DELETE' });
+      } catch (err) {
+        console.warn('Gagal menghapus sesi admin di server:', err);
+      }
       setIsAdminUnlocked(false);
+      setAdminSessionEmail(null);
       setLoginError(null);
       setErrorField(null);
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('jalur_langit_admin_session_v1');
-        sessionStorage.removeItem('jalur_langit_admin_session_v1');
-      }
-    }
-  };
-
-  const handleClearSavedCredentials = () => {
-    if (window.confirm('Hapus kredensial tersimpan dari perangkat ini?')) {
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('jalur_langit_admin_saved_creds_v1');
-      }
-      setHasSavedLogin(false);
-      setAdminPasswordInput('');
-      setAdminPinInput('');
-      alert('Kredensial tersimpan berhasil dibersihkan dari browser ini.');
-    }
-  };
-
-  const handleSaveAdminSettings = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSettingsSaveError(null);
-
-    const emailTrimmed = settingEmail.trim().toLowerCase();
-    if (!emailTrimmed || !emailTrimmed.includes('@')) {
-      setSettingsSaveError('Email admin tidak valid. Harus mengandung format email yang benar.');
-      return;
-    }
-
-    if (!settingPassword || settingPassword.length < 4) {
-      setSettingsSaveError('Password admin minimal 4 karakter.');
-      return;
-    }
-
-    if (settingPasswordConfirm && settingPassword !== settingPasswordConfirm) {
-      setSettingsSaveError('Password baru dan Konfirmasi Password tidak cocok.');
-      return;
-    }
-
-    const pinTrimmed = settingPin.trim();
-    if (!pinTrimmed || pinTrimmed.length < 4) {
-      setSettingsSaveError('PIN keamanan harus berupa angka minimal 4 digit.');
-      return;
-    }
-
-    if (settingPinConfirm && pinTrimmed !== settingPinConfirm.trim()) {
-      setSettingsSaveError('PIN baru dan Konfirmasi PIN tidak cocok.');
-      return;
-    }
-
-    updateAdminCredentials({
-      email: emailTrimmed,
-      password: settingPassword.trim(),
-      pin: pinTrimmed,
-    });
-
-    setTestEmail(emailTrimmed);
-    setTestPassword(settingPassword.trim());
-    setTestPin(pinTrimmed);
-
-    setSettingsSaveSuccess(true);
-    setSettingsSaveError(null);
-    setTimeout(() => setSettingsSaveSuccess(false), 5000);
-  };
-
-  const handleResetCredentialsToDefault = () => {
-    if (window.confirm('Yakin ingin mereset kredensial admin ke pengaturan default bawaan?')) {
-      resetAdminCredentials();
-      setSettingEmail('agung.siswoyo14@gmail.com');
-      setSettingPassword('AdminJalurLangit2026!');
-      setSettingPasswordConfirm('AdminJalurLangit2026!');
-      setSettingPin('1409');
-      setSettingPinConfirm('1409');
-      setTestEmail('agung.siswoyo14@gmail.com');
-      setTestPassword('AdminJalurLangit2026!');
-      setTestPin('1409');
-      setTestResult(null);
-      setSettingsSaveSuccess(true);
-      setSettingsSaveError(null);
-      setTimeout(() => setSettingsSaveSuccess(false), 4000);
-    }
-  };
-
-  const handleTestCredentials = (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = verifyAdminLogin(testEmail, testPassword, testPin);
-    if (res.success) {
-      setTestResult({
-        success: true,
-        message: '✓ Berhasil! Kredensial valid dan siap digunakan untuk login CMS.'
-      });
-    } else {
-      setTestResult({
-        success: false,
-        message: `✗ Gagal: ${res.errorMessage || 'Kredensial tidak cocok.'}`
-      });
     }
   };
 
@@ -1155,37 +978,6 @@ export default function PanelAdminPage() {
               </div>
             </div>
 
-            {/* Quick 1-Click Fast Login Card (Buka Tanpa Ketik Ulang) */}
-            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-100/50 dark:from-emerald-950/70 dark:via-teal-950/50 dark:to-emerald-900/40 border border-emerald-200/90 dark:border-emerald-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-xs font-black text-emerald-900 dark:text-emerald-200">
-                  <Zap className="w-4 h-4 text-amber-500 fill-amber-400 animate-pulse" />
-                  <span>Akses Cepat Super Admin (1-Klik)</span>
-                </div>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-200 dark:bg-emerald-800 text-emerald-950 dark:text-emerald-100 font-extrabold shadow-2xs">
-                  Otomatis
-                </span>
-              </div>
-              <p className="text-[11px] text-stone-600 dark:text-stone-300 leading-snug">
-                Buka panel seketika tanpa perlu mengetik email, password, dan PIN secara manual.
-              </p>
-              <button
-                type="button"
-                onClick={handleFastLogin}
-                className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-700 via-emerald-800 to-teal-800 hover:from-emerald-600 hover:to-teal-700 active:scale-98 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Zap className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
-                <span>Masuk Sekarang ({adminCredentials?.email?.split('@')[0] || 'Owner'})</span>
-              </button>
-            </div>
-
-            <div className="relative flex items-center justify-center">
-              <div className="w-full border-t border-stone-200 dark:border-emerald-900/60" />
-              <span className="absolute px-3 bg-white dark:bg-emerald-950 text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                Atau Verifikasi Manual
-              </span>
-            </div>
-
             {/* Error Notification Alert */}
             {loginError && (
               <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs flex items-start gap-2.5 animate-shake">
@@ -1283,7 +1075,7 @@ export default function PanelAdminPage() {
                       setAdminPinInput(e.target.value);
                       if (loginError) setLoginError(null);
                     }}
-                    placeholder="Masukkan PIN (Contoh: 1409)"
+                    placeholder="Masukkan PIN admin"
                     className={`w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-stone-50 dark:bg-emerald-900/30 border font-mono tracking-widest text-xs text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 ${
                       errorField === 'pin'
                         ? 'border-rose-400 focus:ring-rose-400'
@@ -1310,18 +1102,8 @@ export default function PanelAdminPage() {
                     onChange={(e) => setRememberLogin(e.target.checked)}
                     className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-stone-300 dark:border-emerald-700 dark:bg-emerald-950 cursor-pointer"
                   />
-                  <span>Simpan login &amp; jangan logout saat refresh</span>
+                  <span>Ingat sesi login selama 30 hari di perangkat ini</span>
                 </label>
-                {hasSavedLogin && (
-                  <button
-                    type="button"
-                    onClick={handleClearSavedCredentials}
-                    className="text-[10px] text-rose-500 hover:underline cursor-pointer"
-                    title="Hapus data kredensial tersimpan dari browser"
-                  >
-                    Hapus Simpanan
-                  </button>
-                )}
               </div>
 
               {/* Tombol Submit */}
@@ -2763,318 +2545,40 @@ export default function PanelAdminPage() {
               {/* ================= SECTION: PENGATURAN KREDENSIAL LOGIN ADMIN (EMAIL, PASSWORD, PIN) ================= */}
               {(activeMenu === 'admin-auth' || activeMenu === 'all') && (
                 <section className="space-y-4 animate-fade-in">
-                  <div className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-emerald-950/40 border border-stone-200/90 dark:border-emerald-800/70 shadow-sm space-y-6">
-                    
-                    {/* Header Section */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-100 dark:border-emerald-900/40">
-                      <div className="flex items-center gap-3">
-                        <div className="p-3 rounded-2xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 shadow-xs">
-                          <KeyRound className="w-6 h-6" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-[10px] font-extrabold uppercase tracking-wider">
-                              Autentikasi 3-Faktor
-                            </span>
-                            <span className="text-[11px] text-stone-400 font-medium">CMS Security Gate</span>
-                          </div>
-                          <h3 className="text-base sm:text-lg font-bold font-serif text-stone-900 dark:text-stone-100 mt-0.5">
-                            Pengaturan Kredensial Login Admin
-                          </h3>
-                          <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                            Atur alamat Email Admin, Password baru, dan PIN 4–6 digit untuk akses Panel Admin CMS.
-                          </p>
-                        </div>
+                  <div className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-emerald-950/40 border border-stone-200/90 dark:border-emerald-800/70 shadow-sm space-y-4">
+                    <div className="flex items-center gap-3 pb-4 border-b border-stone-100 dark:border-emerald-900/40">
+                      <div className="p-3 rounded-2xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 shadow-xs">
+                        <KeyRound className="w-6 h-6" />
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={handleResetCredentialsToDefault}
-                        className="px-3 py-1.5 rounded-xl border border-stone-200 dark:border-emerald-800 hover:bg-stone-100 dark:hover:bg-emerald-900/50 text-stone-600 dark:text-stone-300 text-xs font-bold transition-all self-start sm:self-center cursor-pointer flex items-center gap-1.5"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Reset ke Default Bawaan</span>
-                      </button>
-                    </div>
-
-                    {/* Status Kredensial Aktif Saat Ini */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-900/20 border border-emerald-200/80 dark:border-emerald-800/60 space-y-1">
-                        <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider flex items-center gap-1">
-                          <Mail className="w-3.5 h-3.5" />
-                          <span>Email Admin Aktif</span>
-                        </span>
-                        <div className="text-xs sm:text-sm font-extrabold text-stone-900 dark:text-stone-100 truncate">
-                          {adminCredentials?.email || 'agung.siswoyo14@gmail.com'}
-                        </div>
-                        <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">✓ Terverifikasi Utama</span>
-                      </div>
-
-                      <div className="p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-900/20 border border-teal-200/80 dark:border-teal-800/60 space-y-1">
-                        <span className="text-[10px] font-bold text-teal-800 dark:text-teal-300 uppercase tracking-wider flex items-center gap-1">
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>Status Password</span>
-                        </span>
-                        <div className="text-xs sm:text-sm font-extrabold text-stone-900 dark:text-stone-100 font-mono">
-                          ••••••••••••
-                        </div>
-                        <span className="text-[10px] text-teal-700 dark:text-teal-400 font-medium">✓ Terlindungi Enkripsi</span>
-                      </div>
-
-                      <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-900/20 border border-amber-200/80 dark:border-amber-800/60 space-y-1">
-                        <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider flex items-center gap-1">
-                          <KeyRound className="w-3.5 h-3.5" />
-                          <span>Status PIN Keamanan</span>
-                        </span>
-                        <div className="text-xs sm:text-sm font-extrabold text-stone-900 dark:text-stone-100 font-mono tracking-widest">
-                          •••• ({adminCredentials?.pin ? adminCredentials.pin.length : 4} Digit)
-                        </div>
-                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-medium">✓ PIN Aktif Digunakan</span>
+                      <div>
+                        <h3 className="text-base sm:text-lg font-bold font-serif text-stone-900 dark:text-stone-100">
+                          Kredensial Login Admin
+                        </h3>
+                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                          Login aktif sebagai <b>{adminSessionEmail || 'admin'}</b>. Verifikasi email, password, dan PIN kini dilakukan di server.
+                        </p>
                       </div>
                     </div>
 
-                    {/* Alert Notifikasi Sukses / Error */}
-                    {settingsSaveSuccess && (
-                      <div className="p-3.5 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100 text-xs font-bold flex items-center gap-2.5 animate-fade-in shadow-xs">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <div>
-                          <span>Kredensial login admin (Email, Password, &amp; PIN) berhasil disimpan!</span>
-                          <p className="text-[11px] font-normal text-emerald-800 dark:text-emerald-200 mt-0.5">
-                            Gunakan kredensial baru ini saat membuka Panel Admin berikutnya.
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    {settingsSaveError && (
-                      <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-2.5 animate-shake shadow-xs">
-                        <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
-                        <span>{settingsSaveError}</span>
-                      </div>
-                    )}
-
-                    {/* Form Pengaturan Kredensial Baru */}
-                    <form onSubmit={handleSaveAdminSettings} className="space-y-4">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        
-                        {/* 1. Email Admin */}
-                        <div className="space-y-1.5 md:col-span-2">
-                          <label className="text-xs font-bold text-stone-800 dark:text-stone-200 flex items-center gap-1.5">
-                            <Mail className="w-4 h-4 text-emerald-600" />
-                            <span>1. Alamat Email Admin *</span>
-                          </label>
-                          <input
-                            type="email"
-                            required
-                            value={settingEmail}
-                            onChange={(e) => setSettingEmail(e.target.value)}
-                            placeholder="Masukkan email"
-                            className="w-full px-4 py-2.5 rounded-xl bg-stone-50 dark:bg-emerald-900/30 border border-stone-300 dark:border-emerald-700 text-xs sm:text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
-                          />
-                          <p className="text-[10px] text-stone-500">
-                            Email ini akan diminta pada langkah pertama verifikasi login CMS Panel Admin.
-                          </p>
-                        </div>
-
-                        {/* 2. Password Admin Baru */}
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold text-stone-800 dark:text-stone-200 flex items-center justify-between">
-                            <span className="flex items-center gap-1.5">
-                              <Lock className="w-4 h-4 text-emerald-600" />
-                              <span>2. Password Admin Baru *</span>
-                            </span>
-                          </label>
-                          <div className="relative">
-                            <input
-                              type={showSettingPassword ? 'text' : 'password'}
-                              required
-                              value={settingPassword}
-                              onChange={(e) => setSettingPassword(e.target.value)}
-                              placeholder="Masukkan password admin baru"
-                              className="w-full pl-4 pr-10 py-2.5 rounded-xl bg-stone-50 dark:bg-emerald-900/30 border border-stone-300 dark:border-emerald-700 text-xs sm:text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setShowSettingPassword(!showSettingPassword)}
-                              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
-                              title={showSettingPassword ? 'Sembunyikan' : 'Tampilkan'}
-                            >
-                              {showSettingPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* 2b. Konfirmasi Password Admin Baru */}
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold text-stone-800 dark:text-stone-200 flex items-center gap-1.5">
-                            <Lock className="w-4 h-4 text-emerald-600" />
-                            <span>Konfirmasi Password Baru *</span>
-                          </label>
-                          <div className="relative">
-                            <input
-                              type={showSettingPassword ? 'text' : 'password'}
-                              required
-                              value={settingPasswordConfirm}
-                              onChange={(e) => setSettingPasswordConfirm(e.target.value)}
-                              placeholder="Ketik ulang password baru"
-                              className={`w-full pl-4 pr-10 py-2.5 rounded-xl bg-stone-50 dark:bg-emerald-900/30 border text-xs sm:text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 ${
-                                settingPassword && settingPasswordConfirm && settingPassword !== settingPasswordConfirm
-                                  ? 'border-rose-400 focus:ring-rose-400'
-                                  : 'border-stone-300 dark:border-emerald-700 focus:ring-emerald-500'
-                              }`}
-                            />
-                          </div>
-                          {settingPassword && settingPasswordConfirm && settingPassword !== settingPasswordConfirm && (
-                            <p className="text-[10px] text-rose-500 font-semibold">Password belum cocok</p>
-                          )}
-                        </div>
-
-                        {/* 3. PIN Keamanan Admin Baru */}
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold text-stone-800 dark:text-stone-200 flex items-center justify-between">
-                            <span className="flex items-center gap-1.5">
-                              <KeyRound className="w-4 h-4 text-emerald-600" />
-                              <span>3. PIN Keamanan Baru (Format Teks/Angka, Contoh: 1409) *</span>
-                            </span>
-                          </label>
-                          <div className="relative">
-                            <input
-                              type={showSettingPin ? 'text' : 'password'}
-                              inputMode="numeric"
-                              required
-                              value={settingPin}
-                              onChange={(e) => setSettingPin(e.target.value)}
-                              placeholder="Contoh: 1409"
-                              className="w-full pl-4 pr-10 py-2.5 rounded-xl bg-stone-50 dark:bg-emerald-900/30 border border-stone-300 dark:border-emerald-700 text-xs sm:text-sm text-stone-900 dark:text-stone-100 font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setShowSettingPin(!showSettingPin)}
-                              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
-                              title={showSettingPin ? 'Sembunyikan' : 'Tampilkan'}
-                            >
-                              {showSettingPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* 3b. Konfirmasi PIN Baru */}
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold text-stone-800 dark:text-stone-200 flex items-center gap-1.5">
-                            <KeyRound className="w-4 h-4 text-emerald-600" />
-                            <span>Konfirmasi PIN Baru *</span>
-                          </label>
-                          <div className="relative">
-                            <input
-                              type={showSettingPin ? 'text' : 'password'}
-                              inputMode="numeric"
-                              required
-                              value={settingPinConfirm}
-                              onChange={(e) => setSettingPinConfirm(e.target.value)}
-                              placeholder="Ketik ulang PIN baru (Contoh: 1409)"
-                              className={`w-full pl-4 pr-10 py-2.5 rounded-xl bg-stone-50 dark:bg-emerald-900/30 border text-xs sm:text-sm text-stone-900 dark:text-stone-100 font-mono tracking-widest focus:outline-none focus:ring-2 ${
-                                settingPin && settingPinConfirm && settingPin.trim() !== settingPinConfirm.trim()
-                                  ? 'border-rose-400 focus:ring-rose-400'
-                                  : 'border-stone-300 dark:border-emerald-700 focus:ring-emerald-500'
-                              }`}
-                            />
-                          </div>
-                          {settingPin && settingPinConfirm && settingPin.trim() !== settingPinConfirm.trim() && (
-                            <p className="text-[10px] text-rose-500 font-semibold">PIN belum cocok</p>
-                          )}
-                        </div>
-
-                      </div>
-
-                      {/* Tombol Simpan */}
-                      <div className="pt-2 flex items-center gap-3">
-                        <button
-                          type="submit"
-                          className="px-5 py-3 rounded-2xl bg-emerald-800 hover:bg-emerald-700 active:scale-98 text-white font-bold text-xs sm:text-sm shadow-md transition-all flex items-center gap-2 cursor-pointer"
-                        >
-                          <Check className="w-4 h-4" />
-                          <span>Simpan Pengaturan Kredensial Admin</span>
-                        </button>
-                      </div>
-                    </form>
-
-                    {/* LIVE CREDENTIAL TESTER BOX */}
-                    <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-amber-400/5 to-teal-500/10 dark:from-amber-950/30 dark:via-emerald-950/30 dark:to-teal-950/30 border border-amber-300/70 dark:border-amber-700/50 space-y-3">
-                      <div className="flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                        <h4 className="text-xs sm:text-sm font-bold text-stone-900 dark:text-stone-100">
-                          Uji Coba Validitas Kredensial (Live Tester)
-                        </h4>
-                      </div>
-                      <p className="text-[11px] text-stone-600 dark:text-stone-400">
-                        Cek apakah email, password, dan PIN yang baru saja Anda set dapat membuka autentikasi secara benar sebelum Anda mengunci panel.
+                    <div className="space-y-2 text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
+                      <p>
+                        Demi keamanan, kredensial admin tidak lagi disimpan di browser. Untuk mengganti email, password, atau PIN,
+                        ubah Environment Variables di Vercel (<i>Project Settings → Environment Variables</i>), lalu lakukan redeploy:
                       </p>
-
-                      <form onSubmit={handleTestCredentials} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-1">
-                        <div>
-                          <input
-                            type="email"
-                            required
-                            value={testEmail}
-                            onChange={(e) => setTestEmail(e.target.value)}
-                            placeholder="Email uji coba"
-                            className="w-full px-3 py-2 rounded-xl bg-white dark:bg-emerald-950 border border-stone-300 dark:border-emerald-700 text-xs text-stone-900 dark:text-stone-100"
-                          />
-                        </div>
-                        <div>
-                          <input
-                            type="password"
-                            required
-                            value={testPassword}
-                            onChange={(e) => setTestPassword(e.target.value)}
-                            placeholder="Password uji coba"
-                            className="w-full px-3 py-2 rounded-xl bg-white dark:bg-emerald-950 border border-stone-300 dark:border-emerald-700 text-xs text-stone-900 dark:text-stone-100"
-                          />
-                        </div>
-                        <div>
-                          <input
-                            type="password"
-                            inputMode="numeric"
-                            required
-                            value={testPin}
-                            onChange={(e) => setTestPin(e.target.value)}
-                            placeholder="PIN uji coba"
-                            className="w-full px-3 py-2 rounded-xl bg-white dark:bg-emerald-950 border border-stone-300 dark:border-emerald-700 text-xs font-mono text-stone-900 dark:text-stone-100"
-                          />
-                        </div>
-                        <div>
-                          <button
-                            type="submit"
-                            className="w-full py-2 px-3 rounded-xl bg-teal-800 hover:bg-teal-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Tes Login</span>
-                          </button>
-                        </div>
-                      </form>
-
-                      {testResult && (
-                        <div className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 animate-fade-in ${
-                          testResult.success
-                            ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700'
-                            : 'bg-rose-100 dark:bg-rose-950/60 text-rose-900 dark:text-rose-200 border-rose-300 dark:border-rose-700'
-                        }`}>
-                          {testResult.success ? (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          ) : (
-                            <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-                          )}
-                          <span>{testResult.message}</span>
-                        </div>
-                      )}
+                      <ul className="space-y-1.5 font-mono text-[11px]">
+                        <li className="p-2 rounded-xl bg-stone-50 dark:bg-emerald-900/30 border border-stone-200 dark:border-emerald-800"><b>ADMIN_EMAIL</b> — email login admin</li>
+                        <li className="p-2 rounded-xl bg-stone-50 dark:bg-emerald-900/30 border border-stone-200 dark:border-emerald-800"><b>ADMIN_PASSWORD</b> — password login admin (gunakan password kuat)</li>
+                        <li className="p-2 rounded-xl bg-stone-50 dark:bg-emerald-900/30 border border-stone-200 dark:border-emerald-800"><b>ADMIN_PIN</b> — PIN keamanan admin</li>
+                        <li className="p-2 rounded-xl bg-stone-50 dark:bg-emerald-900/30 border border-stone-200 dark:border-emerald-800"><b>ADMIN_API_SECRET</b> — teks acak minimal 32 karakter untuk menandatangani sesi</li>
+                      </ul>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        Mengganti <b>ADMIN_API_SECRET</b> atau <b>ADMIN_EMAIL</b> akan otomatis mengeluarkan semua sesi admin yang sedang aktif.
+                      </p>
                     </div>
-
                   </div>
                 </section>
               )}
 
-
-              {/* ================= SECTION: QUOTES MANAGEMENT ================= */}
               {(activeMenu === 'quotes' || activeMenu === 'all') && (
                 <section className="space-y-4 animate-fade-in">
                   <div className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-emerald-950/40 border border-stone-200/90 dark:border-emerald-800/70 shadow-sm space-y-5">
@@ -3366,7 +2870,7 @@ export default function PanelAdminPage() {
                           </span>
                         </div>
                         <p className="text-stone-500 text-[11px] leading-relaxed">
-                          Email terdaftar saat ini: <b>{adminCredentials?.email || 'agung.siswoyo14@gmail.com'}</b>. Klik tombol di samping untuk mengubah email, password, atau PIN login admin.
+                          Login aktif sebagai <b>{adminSessionEmail || 'admin'}</b>. Kredensial admin diatur melalui Environment Variables di server.
                         </p>
                       </div>
 
@@ -3400,13 +2904,6 @@ export default function PanelAdminPage() {
                           >
                             <LogOut className="w-3.5 h-3.5" />
                             <span>Kunci Panel Sekarang</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleClearSavedCredentials}
-                            className="px-3 py-1.5 rounded-xl bg-stone-200 dark:bg-emerald-950 hover:bg-stone-300 dark:hover:bg-emerald-900 text-stone-700 dark:text-stone-300 font-bold text-xs transition-all cursor-pointer"
-                          >
-                            Hapus Simpanan Login
                           </button>
                         </div>
                       </div>

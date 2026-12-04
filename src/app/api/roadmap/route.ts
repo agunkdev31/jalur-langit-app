@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { ROADMAP_FEATURES } from '@/data/roadmapData';
 import { RoadmapFeatureItem } from '@/types';
 import { readCloudJson, writeCloudJson, detectStorageMode } from '@/lib/cloudStorage';
+import { isAdminRequest, adminUnauthorizedResponse } from '@/lib/adminAuth';
 
 const ROADMAP_CLOUD_KEY = 'jalur_langit_roadmap_v1';
 const ROADMAP_TEMP_FILE = 'jalur_langit_roadmap_features_v2.json';
@@ -102,6 +103,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!isAdminRequest(request)) return adminUnauthorizedResponse();
   try {
     const body = await request.json().catch(() => ({}));
     if (Array.isArray(body.features)) {
