@@ -296,6 +296,13 @@ interface JalurLangitState {
 
   // Multi-Account Data Isolation & Fresh Start
   currentUserEmail: string | null;
+  /**
+   * Email pemilik data yang sedang ada di store aktif.
+   * - string: data milik email tsb (tetap terisi walau sudah logout bila snapshot gagal disimpan)
+   * - null: store dalam kondisi kosong/fresh (data sudah diamankan ke snapshot)
+   * - undefined: data lama sebelum fitur ini ada (pemilik tidak diketahui)
+   */
+  scopeDataOwner?: string | null;
   switchUserScope: (newUserEmail: string) => void;
   resetToFreshUser: () => void;
 
@@ -344,6 +351,61 @@ interface JalurLangitState {
   setUserLocation: (location: UserLocationData) => void;
   syncGPSPrayerTimes: () => Promise<boolean>;
   setCityManually: (cityName: string, lat: number, lng: number, tz: number) => Promise<void>;
+}
+
+// ── Snapshot data per akun di perangkat (isolasi multi-akun) ───────────────
+const JALUR_LANGIT_PERSIST_KEY = 'jalur-langit-calendar-storage-v3';
+const SCOPE_SNAPSHOT_PREFIX = 'jalur_langit_user_data_';
+const UNCLAIMED_SCOPE_KEY = '_unclaimed';
+
+const normalizeScopeEmail = (email: string | null | undefined): string =>
+  (email || '').trim().toLowerCase();
+
+/** Simpan snapshot data akun. Mengembalikan false bila gagal (mis. kuota localStorage penuh). */
+function writeScopeSnapshot(email: string, backup: JalurLangitBackupData): boolean {
+  if (typeof window === 'undefined' || !email) return false;
+  try {
+    localStorage.setItem(`${SCOPE_SNAPSHOT_PREFIX}${email}`, JSON.stringify(backup));
+    return true;
+  } catch (e) {
+    console.warn(`Gagal menyimpan snapshot data akun ${email}:`, e);
+    return false;
+  }
+}
+
+function readScopeSnapshot(email: string): Partial<JalurLangitBackupData> | null {
+  if (typeof window === 'undefined' || !email) return null;
+  try {
+    const raw = localStorage.getItem(`${SCOPE_SNAPSHOT_PREFIX}${email}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (e) {
+    console.warn(`Snapshot data akun ${email} rusak, diabaikan:`, e);
+    return null;
+  }
+}
+
+function removeScopeSnapshot(email: string): void {
+  if (typeof window === 'undefined' || !email) return;
+  try {
+    localStorage.removeItem(`${SCOPE_SNAPSHOT_PREFIX}${email}`);
+  } catch {
+    // abaikan
+  }
+}
+
+/** Pastikan store aktif di localStorage sudah tercatat milik email tsb sebelum snapshot dihapus. */
+function isLiveStorePersistedFor(email: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem(JALUR_LANGIT_PERSIST_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return normalizeScopeEmail(parsed?.state?.scopeDataOwner) === email;
+  } catch {
+    return false;
+  }
 }
 
 export const useJalurLangitStore = create<JalurLangitState>()(
@@ -1103,46 +1165,77 @@ export const useJalurLangitStore = create<JalurLangitState>()(
       currentUserEmail: null,
       switchUserScope: (newUserEmail: string) => {
         const state = get();
-        const currentEmail = (state.currentUserEmail || '').trim().toLowerCase();
-        const targetEmail = (newUserEmail || '').trim().toLowerCase();
+        const currentEmail = normalizeScopeEmail(state.currentUserEmail);
+        const targetEmail = normalizeScopeEmail(newUserEmail);
 
+        // Pemilik data yang sedang ada di store aktif.
+        // undefined = data lama (sebelum scopeDataOwner ada) dengan pemilik tidak diketahui.
+        const owner: string | null | undefined =
+          state.scopeDataOwner !== undefined
+            ? (state.scopeDataOwner ? normalizeScopeEmail(state.scopeDataOwner) : null)
+            : (currentEmail || undefined);
+
+        // ── LOGOUT ──────────────────────────────────────────────────────────
+        // Amankan data ke snapshot lebih dulu. Store hanya dikosongkan bila
+        // snapshot benar-benar tersimpan, supaya data tidak pernah hilang.
         if (!targetEmail) {
-          set({ currentUserEmail: null });
-          return;
-        }
-
-        if (currentEmail === targetEmail) {
-          return;
-        }
-
-        // 1. Simpan snapshot data akun sebelumnya di localStorage browser perangkat ini
-        if (currentEmail && typeof window !== 'undefined') {
-          try {
-            const backup = state.exportBackupData();
-            localStorage.setItem(`jalur_langit_user_data_${currentEmail}`, JSON.stringify(backup));
-          } catch (e) {
-            console.warn('Gagal menyimpan cache akun lama:', e);
-          }
-        }
-
-        // 2. Cek apakah user target sudah pernah punya data tersimpan di browser ini
-        if (typeof window !== 'undefined') {
-          const existingDataStr = localStorage.getItem(`jalur_langit_user_data_${targetEmail}`);
-          if (existingDataStr) {
-            try {
-              const parsed = JSON.parse(existingDataStr);
-              get().restoreBackupData(parsed, 'replace');
-              set({ currentUserEmail: targetEmail });
-              return;
-            } catch (e) {
-              console.warn('Gagal memuat cache user target:', e);
+          if (owner) {
+            const saved = writeScopeSnapshot(owner, state.exportBackupData());
+            if (saved) {
+              get().resetToFreshUser();
+              set({ currentUserEmail: null, scopeDataOwner: null });
+            } else {
+              // Penyimpanan penuh: biarkan data tetap di store milik owner.
+              set({ currentUserEmail: null, scopeDataOwner: owner });
             }
+          } else {
+            set({ currentUserEmail: null });
+          }
+          return;
+        }
+
+        // ── LOGIN / GANTI AKUN ──────────────────────────────────────────────
+        // Data di store sudah milik akun target (mis. login ulang setelah logout).
+        if (owner === targetEmail) {
+          set({ currentUserEmail: targetEmail, scopeDataOwner: targetEmail });
+          return;
+        }
+
+        const targetSnapshot = readScopeSnapshot(targetEmail);
+
+        // Data lama tanpa pemilik tercatat (pengguna yang sudah logout sebelum perbaikan ini).
+        if (owner === undefined) {
+          if (!targetSnapshot) {
+            // Perangkat umumnya dipakai satu orang: klaim data ini, jangan dihapus.
+            set({ currentUserEmail: targetEmail, scopeDataOwner: targetEmail });
+            return;
+          }
+          // Target punya snapshot sendiri: simpan data tanpa pemilik ini agar tidak hilang.
+          writeScopeSnapshot(UNCLAIMED_SCOPE_KEY, state.exportBackupData());
+        } else if (owner) {
+          // Data milik akun lain: amankan dulu sebelum diganti.
+          const saved = writeScopeSnapshot(owner, state.exportBackupData());
+          if (!saved) {
+            console.warn('Penyimpanan perangkat penuh, data akun sebelumnya dipertahankan.');
+            set({ currentUserEmail: targetEmail });
+            return;
           }
         }
 
-        // 3. Jika belum pernah tersimpan di browser ini -> Berikan tampilan KOSONGAN (0% amalan, fresh start)
+        if (targetSnapshot) {
+          get().restoreBackupData(targetSnapshot, 'replace');
+          set({ currentUserEmail: targetEmail, scopeDataOwner: targetEmail });
+          // Hapus snapshot hanya bila store aktif terbukti sudah tersimpan,
+          // agar localStorage tidak menyimpan dua salinan data yang sama.
+          if (isLiveStorePersistedFor(targetEmail)) {
+            removeScopeSnapshot(targetEmail);
+          }
+          return;
+        }
+
+        // Akun baru di perangkat ini -> tampilan kosongan (0% amalan, fresh start)
         get().resetToFreshUser();
-        set({ currentUserEmail: targetEmail });
+        set({ currentUserEmail: targetEmail, scopeDataOwner: targetEmail });
       },
 
       resetToFreshUser: () => {
@@ -1160,6 +1253,8 @@ export const useJalurLangitStore = create<JalurLangitState>()(
           },
           visionBoardItems: [],
           quranCompletedJuz: [],
+          quranBookmark: null,
+          quranTadabburList: INITIAL_TADABBUR,
           dailyCicilSholatMap: {},
           gratitudeMap: {},
           futureLetters: [],
@@ -1297,9 +1392,9 @@ export const useJalurLangitStore = create<JalurLangitState>()(
             dailyTasbihMap: backup.dailyTasbihMap || {},
             tasbihTotalLifetime: typeof backup.tasbihTotalLifetime === 'number' ? backup.tasbihTotalLifetime : 0,
             glowUpMap: backup.glowUpMap || {},
-            visionBoardItems: Array.isArray(backup.visionBoardItems) && backup.visionBoardItems.length > 0 ? backup.visionBoardItems : current.visionBoardItems,
+            visionBoardItems: Array.isArray(backup.visionBoardItems) ? backup.visionBoardItems : current.visionBoardItems,
             quranCompletedJuz: Array.isArray(backup.quranCompletedJuz) ? backup.quranCompletedJuz : [],
-            ...(backup.quranBookmark ? { quranBookmark: backup.quranBookmark } : {}),
+            ...('quranBookmark' in backup ? { quranBookmark: backup.quranBookmark ?? null } : {}),
             ...(backup.quranPaceMode ? { quranPaceMode: backup.quranPaceMode } : {}),
             dailyCicilSholatMap: backup.dailyCicilSholatMap || {},
             quranTadabburList: Array.isArray(backup.quranTadabburList) ? backup.quranTadabburList : [],
@@ -1590,7 +1685,7 @@ export const useJalurLangitStore = create<JalurLangitState>()(
       },
     }),
     {
-      name: 'jalur-langit-calendar-storage-v3',
+      name: JALUR_LANGIT_PERSIST_KEY,
       storage: createJSONStorage(() => localStorage),
       version: 2,
       onRehydrateStorage: () => (state) => {

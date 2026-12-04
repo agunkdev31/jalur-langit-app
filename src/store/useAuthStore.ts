@@ -455,16 +455,9 @@ export const useAuthStore = create<AuthState>()(
             };
 
             if (isEmailChanged) {
-              try {
-                const jlStore = useJalurLangitStore.getState();
-                const backup = jlStore.exportBackupData();
-                if (typeof window !== 'undefined') {
-                  localStorage.setItem(`jalur_langit_user_data_${updatedUser.email}`, JSON.stringify(backup));
-                }
-                useJalurLangitStore.setState({ currentUserEmail: updatedUser.email });
-              } catch (e) {
-                console.warn('Gagal memindahkan scope data lokal ke email baru:', e);
-              }
+              // Data di store aktif ikut berpindah ke email baru (tanpa salinan ganda di localStorage)
+              const newEmail = updatedUser.email.trim().toLowerCase();
+              useJalurLangitStore.setState({ currentUserEmail: newEmail, scopeDataOwner: newEmail });
             }
 
             set((state) => ({
@@ -499,14 +492,7 @@ export const useAuthStore = create<AuthState>()(
         };
 
         if (isEmailChanged) {
-          try {
-            const jlStore = useJalurLangitStore.getState();
-            const backup = jlStore.exportBackupData();
-            if (typeof window !== 'undefined') {
-              localStorage.setItem(`jalur_langit_user_data_${targetEmail}`, JSON.stringify(backup));
-            }
-            useJalurLangitStore.setState({ currentUserEmail: targetEmail });
-          } catch {}
+          useJalurLangitStore.setState({ currentUserEmail: targetEmail, scopeDataOwner: targetEmail });
         }
 
         set((state) => ({
