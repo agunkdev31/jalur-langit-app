@@ -1,5 +1,7 @@
 // Test script for Lynk.id purchase and upgrade workflow
-const BASE_URL = 'http://localhost:3000';
+const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
+// Webhook kini wajib signature Lynk.id atau akses admin: jalankan dengan ADMIN_API_SECRET=... node scripts/test-lynk-integration.mjs
+const AUTH_HEADERS = process.env.ADMIN_API_SECRET ? { Authorization: `Bearer ${process.env.ADMIN_API_SECRET}` } : {};
 
 async function runTests() {
   console.log('=== MEMULAI TEST INTEGRASI LYNK.ID & UPGRADE PAKET ===\n');
@@ -26,7 +28,7 @@ async function runTests() {
 
   const starterRes = await fetch(`${BASE_URL}/api/webhook/lynkid`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
     body: JSON.stringify(starterPayload)
   });
   const starterData = await starterRes.json();
@@ -36,7 +38,7 @@ async function runTests() {
   // Verifikasi login starter
   const verifyStarterRes = await fetch(`${BASE_URL}/api/auth/verify-buyer`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
     body: JSON.stringify({ email: 'siti.nurhaliza@gmail.com' })
   });
   const verifyStarter = await verifyStarterRes.json();
@@ -57,7 +59,7 @@ async function runTests() {
 
   const ultRes = await fetch(`${BASE_URL}/api/webhook/lynkid`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
     body: JSON.stringify(ultimatePayload)
   });
   const ultData = await ultRes.json();
@@ -67,7 +69,7 @@ async function runTests() {
   // Verifikasi login ultimate
   const verifyUltRes = await fetch(`${BASE_URL}/api/auth/verify-buyer`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
     body: JSON.stringify({ email: 'fatimah.azzahra@gmail.com' })
   });
   const verifyUlt = await verifyUltRes.json();
@@ -88,7 +90,7 @@ async function runTests() {
 
   const vipRes = await fetch(`${BASE_URL}/api/webhook/lynkid`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
     body: JSON.stringify(vipPayload)
   });
   const vipData = await vipRes.json();
@@ -98,7 +100,7 @@ async function runTests() {
   // Verifikasi login VIP
   const verifyVipRes = await fetch(`${BASE_URL}/api/auth/verify-buyer`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
     body: JSON.stringify({ email: 'aisyah.humaira@gmail.com' })
   });
   const verifyVip = await verifyVipRes.json();
@@ -123,7 +125,7 @@ async function runTests() {
 
   const upgradeRes = await fetch(`${BASE_URL}/api/webhook/lynkid`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
     body: JSON.stringify(upgradePayload)
   });
   const upgradeData = await upgradeRes.json();
@@ -133,7 +135,7 @@ async function runTests() {
   // Verifikasi login setelah upgrade
   const verifyAfterUpgradeRes = await fetch(`${BASE_URL}/api/auth/verify-buyer`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
     body: JSON.stringify({ email: 'siti.nurhaliza@gmail.com' })
   });
   const verifyAfterUpgrade = await verifyAfterUpgradeRes.json();
@@ -144,7 +146,7 @@ async function runTests() {
   console.log('[TEST 6] Test Email Belum Membeli (Keamanan Whitelist)...');
   const unknownVerifyRes = await fetch(`${BASE_URL}/api/auth/verify-buyer`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
     body: JSON.stringify({ email: 'pembeli.palsu@gmail.com' })
   });
   const unknownVerify = await unknownVerifyRes.json();
