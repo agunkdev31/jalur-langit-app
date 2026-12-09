@@ -5,25 +5,18 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { AuthUser, UserTier, TIER_CONFIG } from '@/types/auth';
 import { useJalurLangitStore } from '@/store/useJalurLangitStore';
 
-const INITIAL_BUYER_WHITELIST: AuthUser[] = [
-  {
-    email: 'agung.siswoyo14@gmail.com',
-    name: 'Agung Siswoyo (Superuser / Owner)',
-    tier: 'vip',
-    tierLabel: TIER_CONFIG.vip.name,
-    purchasedAt: '2026-11-18T00:00:00.000Z',
-    orderId: 'LYNK-OWNER-VIP',
-    lastActiveAt: new Date().toISOString()
-  },
-  {
-    email: 'agung.siswoyo77@gmail.com',
-    name: 'Agung Siswoyo (Tester Lynk.id)',
-    tier: 'vip',
-    tierLabel: TIER_CONFIG.vip.name,
-    purchasedAt: '2026-11-24T06:05:00.000Z',
-    orderId: '37b624a7f67eca8fdba0867396519f43',
-    lastActiveAt: new Date().toISOString()
-  }
+// Cache lokal daftar pembeli (diisi dari server). Tidak ada akun bawaan.
+const INITIAL_BUYER_WHITELIST: AuthUser[] = [];
+
+// Akun bawaan versi lama yang harus dibersihkan dari cache browser
+const LEGACY_BUILTIN_EMAILS = [
+  'agung@gmail.com',
+  'pembeli.ultimate@gmail.com',
+  'pembeli.starter@gmail.com',
+  'pembeli.vip@gmail.com',
+  'demo@jalurlangit.com',
+  'agung.siswoyo14@gmail.com',
+  'agung.siswoyo77@gmail.com',
 ];
 
 interface AuthState {
@@ -48,14 +41,12 @@ interface AuthState {
   clearAuthError: () => void;
   addBuyerToWhitelist: (buyer: AuthUser) => void;
   removeBuyerFromWhitelist: (email: string) => void;
-  resetWhitelistToOwnerOnly: () => void;
   updateBuyerTier: (email: string, tier: UserTier) => void;
   updateUserProfile: (updates: { name?: string; email?: string }) => Promise<{
     success: boolean;
     message: string;
   }>;
   touchUserActivity: () => void;
-  loginAsAdmin: () => void;
   syncWithServerBuyers: (serverBuyers: AuthUser[]) => void;
 }
 
@@ -279,22 +270,6 @@ export const useAuthStore = create<AuthState>()(
         }));
       },
 
-      resetWhitelistToOwnerOnly: () => {
-        set({
-          whitelist: [
-            {
-              email: 'agung.siswoyo14@gmail.com',
-              name: 'Agung Siswoyo (Superuser / Owner)',
-              tier: 'vip',
-              tierLabel: TIER_CONFIG.vip.name,
-              purchasedAt: '2026-11-18T00:00:00.000Z',
-              orderId: 'LYNK-OWNER-VIP',
-              lastActiveAt: new Date().toISOString()
-            }
-          ]
-        });
-      },
-
       updateBuyerTier: (email: string, tier: UserTier) => {
         set((state) => ({
           whitelist: state.whitelist.map((b) => {
@@ -416,46 +391,11 @@ export const useAuthStore = create<AuthState>()(
         }));
       },
 
-      loginAsAdmin: () => {
-        try {
-          useJalurLangitStore.getState().switchUserScope('agung.siswoyo14@gmail.com');
-        } catch (e) {
-          console.warn('Gagal switch scope user ke admin:', e);
-        }
-        const adminUser: AuthUser = {
-          email: 'agung.siswoyo14@gmail.com',
-          name: 'Agung Siswoyo (Owner)',
-          tier: 'vip',
-          tierLabel: TIER_CONFIG.vip.name,
-          purchasedAt: new Date().toISOString(),
-          orderId: 'LYNK-OWNER-VIP',
-          lastActiveAt: new Date().toISOString()
-        };
-        set({
-          currentUser: adminUser,
-          isAuthenticated: true,
-          isTransitioning: false,
-          authError: null,
-          deniedEmailAttempt: null
-        });
-      },
-
       syncWithServerBuyers: (serverBuyers: AuthUser[]) => {
-        if (!Array.isArray(serverBuyers) || serverBuyers.length === 0) return;
-        set((state) => {
-          const map = new Map<string, AuthUser>();
-          state.whitelist.forEach((b) => map.set(b.email.toLowerCase(), b));
-          serverBuyers.forEach((b) => {
-            const prev = map.get(b.email.toLowerCase());
-            map.set(b.email.toLowerCase(), {
-              ...prev,
-              ...b
-            });
-          });
-          return {
-            whitelist: Array.from(map.values())
-          };
-        });
+        if (!Array.isArray(serverBuyers)) return;
+        // Server adalah sumber kebenaran: daftar lokal diganti, bukan digabung,
+        // agar pembeli yang dihapus di server juga hilang dari panel.
+        set({ whitelist: serverBuyers });
       }
     }),
     {
@@ -463,23 +403,10 @@ export const useAuthStore = create<AuthState>()(
       storage: createJSONStorage(() => localStorage),
       onRehydrateStorage: () => (state) => {
         if (state && Array.isArray(state.whitelist)) {
-          // Bersihkan akun dummy lama jika masih tersimpan di cache browser pengguna
-          const hasDummyAccounts = state.whitelist.some((b) =>
-            ['agung@gmail.com', 'pembeli.ultimate@gmail.com', 'pembeli.starter@gmail.com', 'pembeli.vip@gmail.com', 'demo@jalurlangit.com'].includes(b.email.toLowerCase())
+          // Bersihkan akun bawaan versi lama (dummy & owner lama) dari cache browser
+          state.whitelist = state.whitelist.filter(
+            (b) => !LEGACY_BUILTIN_EMAILS.includes(b.email.toLowerCase()) && b.orderId !== 'LYNK-OWNER-VIP'
           );
-          if (hasDummyAccounts) {
-            state.whitelist = [
-              {
-                email: 'agung.siswoyo14@gmail.com',
-                name: 'Agung Siswoyo (Superuser / Owner)',
-                tier: 'vip',
-                tierLabel: TIER_CONFIG.vip.name,
-                purchasedAt: '2026-11-18T00:00:00.000Z',
-                orderId: 'LYNK-OWNER-VIP',
-                lastActiveAt: new Date().toISOString()
-              }
-            ];
-          }
         }
       },
       partialize: (state) => ({

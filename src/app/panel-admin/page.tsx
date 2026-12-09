@@ -110,9 +110,7 @@ export default function PanelAdminPage() {
     whitelist, 
     addBuyerToWhitelist, 
     removeBuyerFromWhitelist, 
-    resetWhitelistToOwnerOnly,
     updateBuyerTier, 
-    loginAsAdmin,
     syncWithServerBuyers
   } = useAuthStore();
 
@@ -228,7 +226,7 @@ export default function PanelAdminPage() {
       }
       if (res.ok) {
         const data = await res.json();
-        if (data.success && Array.isArray(data.buyers) && data.buyers.length > 0) {
+        if (data.success && Array.isArray(data.buyers)) {
           syncWithServerBuyers(data.buyers);
         }
       }
@@ -509,13 +507,6 @@ export default function PanelAdminPage() {
       resetRoadmapFeatures();
       setRoadmapSuccessMessage('Roadmap inovasi berhasil dikembalikan ke 5 fitur default bawaan!');
       setTimeout(() => setRoadmapSuccessMessage(null), 4000);
-    }
-  };
-
-  const handleResetWhitelistToOwnerOnly = () => {
-    if (window.confirm('Yakin ingin mereset daftar pembeli? Semua akun pembeli dummy/tes akan dibersihkan, dan hanya tersisa akun Owner (Superuser).')) {
-      resetWhitelistToOwnerOnly();
-      alert('Daftar pembeli berhasil direset! Sekarang hanya tersisa akun Owner sebagai Superuser.');
     }
   };
 
@@ -1184,16 +1175,16 @@ export default function PanelAdminPage() {
 
               {/* Owner Profile Card */}
               <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-emerald-950/50 border border-stone-200/80 dark:border-emerald-900/60 flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-full bg-emerald-800 text-white font-bold text-xs flex items-center justify-center shadow-xs">
-                  A
+                <div className="w-7 h-7 rounded-full bg-emerald-800 text-white font-bold text-xs flex items-center justify-center shadow-xs uppercase">
+                  {(adminSessionEmail || 'A').charAt(0)}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
-                    Agung Siswoyo
+                  <div className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate" title={adminSessionEmail || undefined}>
+                    {adminSessionEmail || 'Admin'}
                   </div>
                   <div className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>Super Admin / Owner</span>
+                    <span>Admin (diatur di Vercel)</span>
                   </div>
                 </div>
               </div>
@@ -1392,17 +1383,6 @@ export default function PanelAdminPage() {
                   <span>Webhook Aktif</span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    loginAsAdmin();
-                    router.push('/dashboard');
-                  }}
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                  <span className="hidden sm:inline">Masuk VIP Owner</span>
-                </button>
 
                 <button
                   type="button"
@@ -1568,17 +1548,6 @@ export default function PanelAdminPage() {
                         <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
                           Daftar Pembeli Terdaftar ({filteredBuyers.length})
                         </h3>
-
-                        {/* Tombol Reset Daftar Hanya Owner */}
-                        <button
-                          type="button"
-                          onClick={handleResetWhitelistToOwnerOnly}
-                          className="px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-emerald-950 dark:hover:bg-emerald-900 text-stone-700 dark:text-stone-200 border border-stone-300 dark:border-emerald-800 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          title="Reset daftar pembeli agar hanya tersisa akun Owner sebagai Superuser"
-                        >
-                          <RefreshCw className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
-                          <span>Reset Hanya Owner</span>
-                        </button>
 
                         {/* Tombol Sinkronkan Data Server / Lynk.id */}
                         <button

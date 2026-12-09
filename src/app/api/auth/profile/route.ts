@@ -20,8 +20,7 @@ export async function POST(request: Request) {
     if (!result.success) {
       const status =
         result.error === 'not_found' ? 404 :
-        result.error === 'email_exists' ? 409 :
-        result.error === 'owner_protected' ? 403 : 400;
+        result.error === 'email_exists' ? 409 : 400;
 
       return NextResponse.json(
         { success: false, error: result.error, message: result.message },
