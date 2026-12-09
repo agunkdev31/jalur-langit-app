@@ -6,7 +6,7 @@ import { AuthUser, TIER_CONFIG, UserTier } from '@/types/auth';
 
 /**
  * Endpoint Webhook Lynk.id Otomatis:
- * URL: https://jalur-langit-app.vercel.app/api/webhook/lynkid
+ * URL: https://<domain-aplikasi>/api/webhook/lynkid
  *
  * Keamanan:
  * - Setiap webhook dari Lynk.id membawa header `X-Lynk-Signature`
