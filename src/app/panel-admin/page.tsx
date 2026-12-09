@@ -292,7 +292,13 @@ export default function PanelAdminPage() {
     };
   }, []);
 
-  const webhookEndpointUrl = 'https://jalur-langit-app.vercel.app/api/webhook/lynkid';
+  // URL mengikuti domain yang sedang dipakai (mis. jalur-langitku.vercel.app atau domain kustom)
+  const [appOrigin, setAppOrigin] = useState('');
+  useEffect(() => {
+    setAppOrigin(window.location.origin);
+  }, []);
+  const webhookEndpointUrl = `${appOrigin}/api/webhook/lynkid`;
+  const universalLoginUrl = `${appOrigin}/login`;
 
   // Verifikasi 3 Faktor (Email + Password + PIN) dilakukan di server
   const handleAdminLogin = async (e?: React.FormEvent) => {
@@ -1937,7 +1943,7 @@ export default function PanelAdminPage() {
                           </span>
                         </div>
                         <div className="p-2.5 rounded-lg bg-black/10 dark:bg-black/60 font-mono text-xs text-emerald-800 dark:text-emerald-300 break-all select-all font-bold">
-                          https://jalur-langit-app.vercel.app/login
+                          {universalLoginUrl}
                         </div>
                       </div>
 
