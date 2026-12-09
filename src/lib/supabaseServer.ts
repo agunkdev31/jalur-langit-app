@@ -3,16 +3,22 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 /**
  * Env server:
- *   NEXT_PUBLIC_SUPABASE_URL     URL project Supabase
- *   SUPABASE_SERVICE_ROLE_KEY    service role key (RAHASIA, hanya di server)
+ *   NEXT_PUBLIC_SUPABASE_URL (atau SUPABASE_URL)            URL project Supabase
+ *   SUPABASE_SERVICE_ROLE_KEY (atau SUPABASE_SECRET_KEY)    kunci rahasia (HANYA di server)
+ * Nama alternatif mengikuti env bawaan integrasi Supabase di Vercel Marketplace.
  */
 
 let adminClient: SupabaseClient | null = null;
 
 export function getSupabaseAdmin(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return null;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
+  if (!url || !key) {
+    console.error(
+      `[Supabase] Env server belum lengkap: URL ${url ? 'ada' : 'TIDAK ADA'}, kunci rahasia ${key ? 'ada' : 'TIDAK ADA'}.`
+    );
+    return null;
+  }
   if (!adminClient) {
     adminClient = createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },

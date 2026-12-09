@@ -4,22 +4,28 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 /**
  * Klien Supabase untuk browser (Auth OTP email pembeli).
- * Env publik: NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY.
+ * Env publik: NEXT_PUBLIC_SUPABASE_URL & NEXT_PUBLIC_SUPABASE_ANON_KEY
+ * (atau NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY dari integrasi Vercel Marketplace).
  * Sesi disimpan di localStorage dan diperbarui otomatis (refresh token).
  */
 
 let client: SupabaseClient | null = null;
 
+// Ditulis lengkap (bukan dinamis) agar Next.js bisa menanamkan nilainya saat build
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const SUPABASE_PUBLIC_KEY =
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
 export function isSupabaseConfigured(): boolean {
-  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  return Boolean(SUPABASE_URL && SUPABASE_PUBLIC_KEY);
 }
 
 export function getSupabaseBrowser(): SupabaseClient | null {
   if (typeof window === 'undefined' || !isSupabaseConfigured()) return null;
   if (!client) {
     client = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL as string,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY as string,
+      SUPABASE_URL as string,
+      SUPABASE_PUBLIC_KEY as string,
       {
         auth: {
           persistSession: true,
