@@ -24,27 +24,9 @@ function loadBuyersFromDisk(): AuthUser[] | null {
   return null;
 }
 
-// Initial default buyers (Owner Superuser + Akun Pembeli Terverifikasi)
-const DEFAULT_BUYERS: AuthUser[] = [
-  {
-    email: 'agung.siswoyo14@gmail.com',
-    name: 'Agung Siswoyo (Superuser / Owner)',
-    tier: 'vip',
-    tierLabel: TIER_CONFIG.vip.name,
-    purchasedAt: '2026-11-18T00:00:00.000Z',
-    orderId: 'LYNK-OWNER-VIP',
-    lastActiveAt: new Date().toISOString()
-  },
-  {
-    email: 'agung.siswoyo77@gmail.com',
-    name: 'Agung Siswoyo (Tester Lynk.id)',
-    tier: 'vip',
-    tierLabel: TIER_CONFIG.vip.name,
-    purchasedAt: '2026-11-24T06:05:00.000Z',
-    orderId: '37b624a7f67eca8fdba0867396519f43',
-    lastActiveAt: new Date().toISOString()
-  }
-];
+// Tidak ada pembeli bawaan: owner/admin diatur lewat env ADMIN_* di server,
+// dan akses aplikasi diberikan lewat webhook Lynk.id atau "Tambah Akses Manual" di panel.
+const DEFAULT_BUYERS: AuthUser[] = [];
 
 // Global in-memory cache preserved across serverless function warm runs
 declare global {
@@ -147,15 +129,6 @@ export async function updateBuyerProfile(
       success: false,
       error: 'invalid_email',
       message: 'Format email baru tidak valid.'
-    };
-  }
-
-  // Lindungi email Owner utama agar tidak berpindah
-  if (normalizedCurrent === 'agung.siswoyo14@gmail.com' && normalizedNew !== normalizedCurrent) {
-    return {
-      success: false,
-      error: 'owner_protected',
-      message: 'Email akun Owner utama tidak dapat diubah.'
     };
   }
 
